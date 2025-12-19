@@ -1,0 +1,78 @@
+# Kurtosis args for ethpandaops/optimism-package
+# Goal: two L2 participants (sequencer + follower) running the same modified base/node-reth image.
+# Notes:
+# - This file is expected to evolve as we finalize the exact flags/env vars for encrypted relay.
+# - The package name/version are provided at runtime (see scripts/devnet_up.sh).
+
+optimism_package:
+  chains:
+    chain0:
+      participants:
+        # Sequencer (first participant is sequencer by default)
+        node0:
+          sequencer: true
+          el:
+            type: op-reth
+            image: "encrypted-relay-demo/node-reth:dev"
+            # Encrypted relay configuration - sequencer mode
+            # Contract address is deterministic (deployer + nonce 0), see devnet/config.env
+            # Keypair: devnet uses --relay-keypair-generate, pubkeys are set in contract
+            extra_params:
+              - "--enable-relay"
+              - "--relay-sequencer"
+              - "--relay-config-rpc-url=http://el-1-geth-lighthouse:8545"
+              - "--relay-config-contract=0xb4B46bdAA835F8E4b4d8e208B6559cD267851051"
+              - "--relay-config-poll-interval=10"
+              # Devnet keypair (deterministic, NOT FOR PRODUCTION)
+              # Seed: "encrypted-relay-demo-devnet-key!" (32 bytes ASCII)
+              - "--relay-keypair-hex=656e637279707465642d72656c61792d64656d6f2d6465766e65742d6b657921"
+          cl:
+            type: op-node
+        # Non-sequencer / follower (relay node)
+        node1:
+          sequencer: false
+          el:
+            type: op-reth
+            image: "encrypted-relay-demo/node-reth:dev"
+            # Encrypted relay configuration - relay mode (P2P forwarding to sequencer)
+            extra_params:
+              - "--enable-relay"
+              - "--relay-config-rpc-url=http://el-1-geth-lighthouse:8545"
+              - "--relay-config-contract=0xb4B46bdAA835F8E4b4d8e208B6559cD267851051"
+              - "--relay-config-poll-interval=10"
+              # P2P forwarding is used automatically when no --relay-sequencer-url is set
+              # The relay node will discover the sequencer via ENR attestation and forward via devp2p
+          cl:
+            type: op-node
+      network_params:
+        network: "kurtosis"
+        network_id: "2151908"
+        seconds_per_slot: 2
+        fjord_time_offset: 0
+        granite_time_offset: 0
+        fund_dev_accounts: true
+      batcher_params:
+        pprof_enabled: true
+        extra_params: []
+      signer_params:
+        enabled: true
+  op_contract_deployer_params:
+    image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-deployer:v0.4.2
+    l1_artifacts_locator: tag://op-contracts/v4.0.0
+    l2_artifacts_locator: tag://op-contracts/v4.0.0
+  global_log_level: "info"
+  global_node_selectors: {}
+  global_tolerations: []
+  persistent: false
+
+# Encrypted Relay Configuration Notes:
+# - Contract address is deterministic (deployer + nonce 0), configured at node startup
+# - Contract is deployed to L1 after Kurtosis starts (see scripts/deploy_encrypted_relay_config.sh)
+# - Sequencer uses --relay-keypair-hex with a deterministic devnet key
+# - Public keys in contract must match the keypair (see devnet/config.env)
+#
+# P2P Forwarding:
+# - Relay nodes (non-sequencer) use P2P forwarding via the encrypted-relay/1 devp2p subprotocol
+# - This works even when the sequencer's public RPC is down or unreachable
+# - Sequencer is discovered via ENR attestation signed with its Ed25519 keypair
+# - To fall back to HTTP forwarding, add: --relay-sequencer-url=http://op-el-2151908-node0-op-reth:8545
